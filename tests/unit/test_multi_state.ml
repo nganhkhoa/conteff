@@ -94,10 +94,39 @@ let monitored_function () =
   Alcotest.(check (triple int int (pair int string))) "state shared across calls"
     (2, 3, (12, "initial..")) result
 
+let main_and_states_composition () =
+  let exercise run =
+    run (fun () ->
+      let inner x =
+        [%contract_set_count ([%contract_get_count] + 2)];
+        [%contract_set_label "inner"];
+        x > 0 in
+      let outer x =
+        [%contract_set_count ([%contract_get_count] + 1)];
+        ignore (check inner x);
+        [%contract_set_label ([%contract_get_label] ^ "/outer")];
+        true in
+      ignore (check outer 1);
+      let before_failure = ([%contract_get_count], [%contract_get_label]) in
+      (try ignore (check (fun _ ->
+          [%contract_set_count 40]; [%contract_set_label "failed"]; false) 2)
+       with Contract.Blame { party = "server"; contract = "multi" } -> ());
+      let after_failure = ([%contract_get_count], [%contract_get_label]) in
+      ignore (check (fun _ -> [%contract_set_count 41]; true) 3);
+      (before_failure, after_failure, ([%contract_get_count], [%contract_get_label]))) in
+  let states_outer f = [%contract_main_states] ([%contract_main] (f ())) in
+  let main_outer f = [%contract_main] ([%contract_main_states] (f ())) in
+  let expected = ((13, "inner/outer"), (40, "failed"), (41, "failed")) in
+  let result_type = Alcotest.(triple (pair int string) (pair int string) (pair int string)) in
+  Alcotest.check result_type "states outside main" expected (exercise states_outer);
+  Alcotest.check result_type "main outside states" expected (exercise main_outer)
+
+
 let () = Alcotest.run "multi state"
   [ "state", [case "heterogeneous slots" heterogeneous_states;
               case "nested predicates" nested_predicates;
               case "caught blame" caught_blame;
               case "caught predicate exception" caught_predicate_exception;
               case "fresh runs and initialization" fresh_runs;
-              case "monitored function calls" monitored_function] ]
+              case "monitored function calls" monitored_function;
+              case "main and states composition" main_and_states_composition] ]

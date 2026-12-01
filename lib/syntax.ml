@@ -153,8 +153,53 @@ let of_payload ~loc (p : payload) : t =
   | PTyp ct -> of_core_type ct
   | _ -> Location.raise_errorf ~loc "expected a contract, e.g. [@contract pred @-> pred]"
 
+(* The binding rewriter traverses effect contract fields as expressions. Encode
+   structural nodes as private extensions, and dependent ranges as functions,
+   so that it rewrites only actual contract expressions and respects binders
+   (including the binders introduced by dep_args). Decode before codegen. *)
+let effect_node = "__conteff_effect_contract_"
+
+let rec encode_effect_contract (c : t) : expression =
+  let open Ast_builder.Default in
+  let node ~loc name e =
+    pexp_extension ~loc
+      ({ txt = effect_node ^ name; loc }, PStr [pstr_eval ~loc e []]) in
+  match c with
+  | Flat e -> node ~loc:e.pexp_loc "flat" e
+  | Fun (a, b) ->
+      let a = encode_effect_contract a and b = encode_effect_contract b in
+      let loc = a.pexp_loc in node ~loc "fun" (pexp_tuple ~loc [a; b])
+  | Dep (a, pat, b) ->
+      let a = encode_effect_contract a and b = encode_effect_contract b in
+      let loc = a.pexp_loc in
+      node ~loc "dep" (pexp_tuple ~loc [a; pexp_fun ~loc Nolabel None pat b])
+  | Tuple cs ->
+      let cs = List.map encode_effect_contract cs in
+      let loc = (List.hd cs).pexp_loc in node ~loc "tuple" (pexp_tuple ~loc cs)
+  | Box c ->
+      let c = encode_effect_contract c in node ~loc:c.pexp_loc "box" c
+  | Vector c ->
+      let c = encode_effect_contract c in node ~loc:c.pexp_loc "vector" c
+
+let rec decode_effect_contract (e : expression) : t =
+  match e.pexp_desc with
+  | Pexp_extension ({ txt; _ }, PStr [{ pstr_desc = Pstr_eval (body, _); _ }]) ->
+      let decode = decode_effect_contract in
+      (match txt, body.pexp_desc with
+       | name, _ when name = effect_node ^ "flat" -> Flat body
+       | name, Pexp_tuple [a; b] when name = effect_node ^ "fun" -> Fun (decode a, decode b)
+       | name, Pexp_tuple [a; { pexp_desc = Pexp_function
+           ([{ pparam_desc = Pparam_val (Nolabel, None, pat); _ }], None,
+            Pfunction_body b); _ }] when name = effect_node ^ "dep" ->
+           Dep (decode a, pat, decode b)
+       | name, Pexp_tuple cs when name = effect_node ^ "tuple" -> Tuple (List.map decode cs)
+       | name, _ when name = effect_node ^ "box" -> Box (decode body)
+       | name, _ when name = effect_node ^ "vector" -> Vector (decode body)
+       | _ -> Location.raise_errorf ~loc:e.pexp_loc "invalid internal effect contract")
+  | _ -> Location.raise_errorf ~loc:e.pexp_loc "invalid internal effect contract"
+
 (* [@effect_contract Op (request |> response)] selects one unary operation.
-   The pipe is syntax only; neither predicate is applied to the other. *)
+   The pipe is syntax only; neither contract is applied to the other. *)
 type effect_contract = {
   operation : Longident.t loc;
   request : expression;
@@ -167,7 +212,8 @@ let effect_of_payload ~loc = function
           Some { pexp_desc = Pexp_apply
             ({ pexp_desc = Pexp_ident { txt = Lident "|>"; _ }; _ },
              [Nolabel, request; Nolabel, response]); _ }); _ }, _); _ }] ->
-      { operation; request; response }
+      { operation; request = encode_effect_contract (of_expression request);
+        response = encode_effect_contract (of_expression response) }
   | _ ->
       Location.raise_errorf ~loc
-        "expected [@effect_contract Operation (request_predicate |> response_predicate)]"
+        "expected [@effect_contract Operation (request_contract |> response_contract)]"

@@ -13,9 +13,8 @@ let parse_structure ~loc text =
   Location.init lexbuf loc.loc_start.pos_fname;
   Parse.implementation lexbuf
 
-(* A declaration group generates one shallow handler, not a tower of state
-   handlers. Its answer is a transformer over a heterogeneous nested tuple;
-   in particular the Check decision and its continuation share that state. *)
+(* One state handler surrounds the deep check handler. Its answer is a
+   transformer over a heterogeneous nested tuple shared with predicates. *)
 let contract_declaration ~loc payload =
   let bindings = match payload with
     | PStr [ { pstr_desc = Pstr_value (Nonrecursive, (_ :: _ as vbs)); _ } ] -> vbs
@@ -64,20 +63,9 @@ let __conteff_contract_states_run thunk =
       effc = (fun (type b) (eff : b Effect.t) ->
         match eff with
         %s
-        | Conteff_lib.Contract.Check { pos; loc; pred; value } ->
-            Some (fun (k : (b, a) continuation) (state : %s) ->
-              let bare = { retc = Fun.id; exnc = raise; effc = (fun _ -> None) } in
-              continue_with
-                (fiber (fun () ->
-                  match pred value with
-                  | true -> continue_with k value bare
-                  | false -> discontinue_with k
-                      (Conteff_lib.Contract.Blame { party = pos; contract = loc }) bare
-                  | exception e -> discontinue_with k e bare))
-                () (handler ()) state)
         | _ -> None) } in
-  fst (continue_with (fiber thunk) () (handler ()) %s)
-|} decls initial_lets state_type state_type branches state_type (nest initial_names) in
+  fst (continue_with (fiber (fun () -> Conteff_lib.Contract.run_deep thunk)) () (handler ()) %s)
+|} decls initial_lets state_type state_type branches (nest initial_names) in
   let replacements = List.mapi (fun i (_, _, expr) ->
     ("__conteff_contract_initial_placeholder_" ^ string_of_int i, expr)) states in
   let replace = object

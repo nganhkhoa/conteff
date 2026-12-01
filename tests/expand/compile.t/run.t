@@ -107,7 +107,7 @@ C-Main: the program entry point is wrapped in the default contract handler.
   $ ../pp.exe --impl main.ml
   let is_pos x = x > 0
   let () =
-    Conteff_lib.Contract.run
+    Conteff_lib.Contract.run_deep
       (fun () ->
          ignore
            (let __conteff_pred1 = is_pos in
@@ -122,7 +122,7 @@ C-Main-binding: let%contract_main annotates the program entry point.
   $ ../pp.exe --impl main_binding.ml
   let is_pos x = x > 0
   let () =
-    Conteff_lib.Contract.run
+    Conteff_lib.Contract.run_deep
       (fun () ->
          ignore
            (let __conteff_pred1 = is_pos in
@@ -165,7 +165,7 @@ handler. Initializers are retained, and operations in the main body are rewritte
   let __conteff_contract_state_b_set value =
   let __conteff_contract_states_run thunk =
   let result =
-  $ grep -E 'initial_[ab] \(\)|Effect.Shallow|Conteff_lib.Contract.Check|__conteff_contract_states_run|__conteff_contract_state_[ab]_(get|set)' expanded.ml
+  $ grep -E 'initial_[ab] \(\)|Effect.Shallow|Conteff_lib.Contract.run_deep|__conteff_contract_states_run|__conteff_contract_state_[ab]_(get|set)' expanded.ml
   let __conteff_contract_state_a_get () =
   let __conteff_contract_state_a_set value =
   let __conteff_contract_state_b_get () =
@@ -174,7 +174,7 @@ handler. Initializers are retained, and operations in the main body are rewritte
     let __conteff_contract_initial_0 = initial_a () in
     let __conteff_contract_initial_1 = initial_b () in
     let open Effect.Shallow in
-                 | Conteff_lib.Contract.Check { pos; loc; pred; value } ->
+        (continue_with (fiber (fun () -> Conteff_lib.Contract.run_deep thunk))
     __conteff_contract_states_run
          let x = __conteff_contract_state_a_get () in
          __conteff_contract_state_a_set (x + 1);

@@ -1,12 +1,12 @@
-(* Shallow runtime support for compiled contracts.
+(* Runtime support for compiled contracts.
    The previous deep runtime is preserved in Contract_deep.
 
    The ppx compiles every flat contract check into [check], which performs
-   the [Check] effect (the 𝒞 effect of the formal compiler). Higher-order
+   the [Check] effect (the 𝒞 operation of the formal compiler). Higher-order
    contracts are compiled away into wrapper functions by the ppx, so the
    only thing left at runtime is: who handles [Check]?
 
-   - [run] is the global/default handler (`wrap` in redex/compiler.rkt):
+   - [run_deep] is the PPX default; [run] is the shallow handler (`wrap` in redex/compiler.rkt):
      it handles the predicate and continuation together and either resumes
      with the value or raises [Blame] at the monitor.
    - [with_policy] installs a user handler for the dynamic extent of a thunk.
@@ -66,6 +66,25 @@ and run : 'a. (unit -> 'a) -> 'a =
   in
   continue_with (fiber thunk) () (handler ())
 
+(* Deep counterpart of the global handler. Handler clauses run outside their
+   own handler, so evaluate predicates under a fresh [run_deep]; [continue]
+   and [discontinue] automatically reinstall the handler on the continuation.
+   Only predicate exceptions are injected at the check, not exceptions raised
+   later by the resumed computation. *)
+let rec run_deep : 'a. (unit -> 'a) -> 'a =
+  fun thunk ->
+  let open Effect.Deep in
+  try_with thunk ()
+    { effc = (fun (type b) (eff : b Effect.t) ->
+        match eff with
+        | Check { pos; loc; pred; value } ->
+            Some (fun (k : (b, _) continuation) ->
+              match run_deep (fun () -> pred value) with
+              | true -> continue k value
+              | false -> discontinue k (Blame { party = pos; contract = loc })
+              | exception e -> discontinue k e)
+        | _ -> None) }
+
 (* Emitted by the ppx for every flat contract: perform 𝒞 (pred, value). *)
 let check ~pos ~loc pred value =
   Effect.perform (Check { pos; loc; pred; value })
@@ -94,9 +113,28 @@ let with_effect_contract (contract : effect_contract) thunk =
   in
   continue_with (fiber thunk) () (handler ())
 
+(* Deep-handler equivalent of [with_effect_contract]. The forwarding thunk
+   runs outside the boundary, while [continue]/[discontinue] reinstall it on
+   the captured continuation. In particular, only exceptions from [forward]
+   are injected at the perform site, not exceptions from the continuation. *)
+let with_deep_effect_contract (contract : effect_contract) thunk =
+  let open Effect.Deep in
+  try_with thunk ()
+    { effc = (fun (type b) (eff : b Effect.t) ->
+        match contract.intercept eff with
+        | None -> None
+        | Some forward ->
+            Some (fun (k : (b, _) continuation) ->
+              match forward () with
+              | value -> continue k value
+              | exception e -> discontinue k e)) }
+
 (* Install a fresh boundary on every application, not when wrapping [f]. *)
 let effectful_function contract f x =
   with_effect_contract contract (fun () -> f x)
+
+let deep_effectful_function contract f x =
+  with_deep_effect_contract contract (fun () -> f x)
 
 (* For a single operation: the provider is responsible for its request and
    the surrounding handler for its response. [perform] reconstructs the typed
@@ -164,12 +202,9 @@ let unchecked_run thunk = with_policy unchecked thunk
 let any _ = true
 
 
-(* Integer state effects. There is no mutable state cell: each handler answer
-   is a state transformer, and normal return pairs its value with final state.
-   Predicates run under this same protocol, including nested Check operations.
-   The predicate, branch decision, and bare continuation resumption run under
-   one state handler, so their updates thread through the whole computation.
-   Exceptions are injected at the monitor so user code can catch Blame. *)
+(* Integer state is handled outside the deep check handler. State operations
+   in predicates and resumed computations therefore share the same state
+   transformer, including when failures are caught at the check site. *)
 type _ Effect.t += GetState : int Effect.t | SetState : int -> unit Effect.t
 
 let get_state () = Effect.perform GetState
@@ -189,26 +224,9 @@ let run_state : 'a. (unit -> 'a) -> int -> 'a * int =
         | SetState next ->
             Some (fun (k : (b, a) continuation) (_state : int) ->
               continue_with k () (handler ()) next)
-        | Check { pos; loc; pred; value } ->
-            Some (fun (k : (b, a) continuation) (state : int) ->
-              (* Resume k without installing another state handler. Its effects
-                 are forwarded to the handler around the entire decision thunk,
-                 exactly as H (fun () -> if pred value then k value else ...).
-                 OCaml requires a handler argument even for this bare resume. *)
-              let bare =
-                { retc = Fun.id; exnc = raise; effc = (fun _ -> None) } in
-              continue_with
-                (fiber (fun () ->
-                   match pred value with
-                   | true -> continue_with k value bare
-                   | false ->
-                       discontinue_with k
-                         (Blame { party = pos; contract = loc }) bare
-                   | exception e -> discontinue_with k e bare))
-                () (handler ()) state)
         | _ -> None) }
   in
-  continue_with (fiber thunk) () (handler ()) initial
+  continue_with (fiber (fun () -> run_deep thunk)) () (handler ()) initial
 
 (* The program boundary resolves/discards state, as lambda r. lambda s. r. *)
 let with_state ~initial thunk = fst (run_state thunk initial)

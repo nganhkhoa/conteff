@@ -1,0 +1,13 @@
+All checks pass
+  handler received callback result: 2
+  result: 4
+Request callback: bad argument
+  blame: Higher_order.scenario.result (contract: Higher_order.checked)
+Request callback: bad result
+  blame: Higher_order.checked (contract: Higher_order.checked)
+Response callback: bad argument
+  handler received callback result: 2
+  blame: Higher_order.checked (contract: Higher_order.checked)
+Response callback: bad result
+  handler received callback result: 2
+  blame: Higher_order.scenario.result (contract: Higher_order.checked)

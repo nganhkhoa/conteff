@@ -1,0 +1,11 @@
+(executables
+ (names effect_boundaries run_wrappers)
+ (modules effect_boundaries run_wrappers)
+ (preprocess (pps conteff))
+ (libraries conteff.lib unix))
+
+(executable
+ (name whole_programs)
+ (modules whole_programs programs)
+ (preprocess (pps conteff))
+ (libraries conteff.lib unix))

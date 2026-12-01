@@ -137,34 +137,34 @@ let is_function_contract : Syntax.t -> bool = function
   | Fun _ | Dep _ -> true
   | _ -> false
 
-(* A locally abstract result type is essential: matching an extensible effect
-   GADT refines the result type for this particular constructor. Parse only a
-   fixed skeleton; splice the original predicate expressions into its AST. *)
+(* The typed interceptor's forwarding thunk runs outside the effect boundary.
+   Compile monitors as value transformers, not predicates: in particular the
+   forwarded payload and resumed result may themselves be wrapped values. *)
 let effect_monitor ~loc ~pos ~neg ~cl (c : Syntax.effect_contract) f =
-  let request = gensym "effect_request" and response = gensym "effect_response" in
+  let request_binds, request = hoist (Syntax.decode_effect_contract c.request) in
+  let response_binds, response = hoist (Syntax.decode_effect_contract c.response) in
   let interceptor = gensym "intercept" and payload = gensym "payload" in
+  let checked = gensym "checked_request" and result = gensym "effect_result" in
   let operation = Format.asprintf "%a" Pprintast.longident c.operation.txt in
   let source = Printf.sprintf
     "let %s : type a. a Effect.t -> (unit -> a) option = function \
      | %s %s -> Some (fun () -> \
-       Conteff_lib.Contract.forward_effect ~pos:__conteff_pos_marker \
-       ~neg:__conteff_neg_marker ~loc:__conteff_loc_marker \
-       ~request:%s ~response:%s \
-       (fun x -> Effect.perform (%s x)) %s) \
+       let %s = __conteff_request_marker in \
+       let %s = Effect.perform (%s %s) in __conteff_response_marker) \
      | _ -> None in \
      Conteff_lib.Contract.effectful_function \
        { Conteff_lib.Contract.intercept = %s } __conteff_fun_marker"
-    interceptor operation payload request response operation payload interceptor in
-  let lexbuf = Lexing.from_string source in
-  let template = Parse.expression lexbuf in
+    interceptor operation payload checked result operation checked interceptor in
+  let template = Parse.expression (Lexing.from_string source) in
+  let request = mon ~loc ~pos ~neg ~cl request (evar ~loc payload) in
+  let response = mon ~loc ~pos:neg ~neg:pos ~cl response (evar ~loc result) in
   let mapper = object
     inherit Ast_traverse.map as super
     method! expression e =
       match e.pexp_desc with
-      | Pexp_ident { txt = Lident "__conteff_pos_marker"; _ } -> pos
-      | Pexp_ident { txt = Lident "__conteff_neg_marker"; _ } -> neg
-      | Pexp_ident { txt = Lident "__conteff_loc_marker"; _ } -> cl
+      | Pexp_ident { txt = Lident "__conteff_request_marker"; _ } -> request
+      | Pexp_ident { txt = Lident "__conteff_response_marker"; _ } -> response
       | Pexp_ident { txt = Lident "__conteff_fun_marker"; _ } -> f
       | _ -> super#expression e
   end in
-  bind_all ~loc [request, c.request; response, c.response] (mapper#expression template)
+  bind_all ~loc (request_binds @ response_binds) (mapper#expression template)

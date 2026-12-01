@@ -1,7 +1,7 @@
 (* Runtime support for compiled contracts.
 
    The ppx compiles every flat contract check into [check], which performs
-   the [Check] effect (the 𝒞 effect of the formal compiler). Higher-order
+   the [Check] effect (the 𝒞 operation of the formal compiler). Higher-order
    contracts are compiled away into wrapper functions by the ppx, so the
    only thing left at runtime is: who handles [Check]?
 

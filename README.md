@@ -103,15 +103,16 @@ Useful parameters for `server` and `client` to test:
 
 Using these params, point decode will crash, the contract should catch.
 
-### Shallow handlers and contract-controlled state
+### Check handlers and contract-controlled state
 
-`Conteff_lib.Contract` now uses `Effect.Shallow`, explicitly reinstalling the
-handler when resuming. The previous deep runtime is preserved unchanged as
-`Conteff_lib.Contract_deep` (its effects and blame exception are distinct from
-those of `Contract`; PPX-generated monitors still use `Contract`).
+`Conteff_lib.Contract.run` uses a shallow check handler; `Contract.run_deep`
+uses a deep check handler for the same `Contract` effects and blame exception.
+The `[%contract_main]` and `let%contract_main` forms use `run_deep`. The separate
+`Conteff_lib.Contract_deep` runtime has distinct effects and blame exceptions;
+PPX-generated monitors use `Contract`.
 
 Stateful predicates use `Contract.get_state ()` and `Contract.set_state n`.
-Install the state-aware check handler around **function applications**, not
+Install the state handler around **function applications**, not
 only around construction of the contracted function:
 
 ```ocaml
@@ -131,17 +132,18 @@ let result = [%contract_main_state 0] (
 `[%contract_main_state initial]` expands to `with_state`
 and discards final state; `with_state_result` returns `(result, state)`.
 The initial integer is an explicit prior input for an input-history contract.
-State is passed through handler answers rather than a mutable reference.
-Nested checks in predicates run under the same state protocol and their updates
-reach both the enclosing predicate and the resumed program. Ordinary `run` and
-policy handlers retain their prior enforcement behavior; for shared predicate
-state, use `with_state` directly rather than installing an intervening policy
-handler. State operations without a state handler are unhandled effects.
+The shallow state handler wraps a separate `Contract.run_deep` check handler;
+state is passed through handler answers rather than a mutable reference.
+Nested checks in predicates share the state, and their updates reach both the
+enclosing predicate and the resumed program. `contract_main` and the state
+entry points can be nested in either order. A nearer policy handler can change
+which checks are enforced or whether their predicates run. State operations
+without a state handler are unhandled effects.
 
 A false predicate injects `Blame` at the monitor with the predicate's final
 state. If the predicate itself raises an exception, it is also injected at the
-monitor. Predicate evaluation, branch selection, and continuation resumption
-share one handler scope, so state updates before either failure remain visible
+monitor. The outer state handler covers predicate evaluation and the resumed
+program, so state updates before either failure remain visible
 to code that catches the exception. State is not rolled back.
 
 Run the state tests and the increment example:
@@ -159,8 +161,8 @@ unrestricted, avoiding an extra counter update for the result check.
 
 ### Multiple named contract states
 
-An optional whole-file pass supports independently typed state slots and a
-single shallow handler for both state operations and contract checks:
+An optional whole-file pass supports independently typed state slots with a
+shallow state handler wrapping a separate deep check handler:
 
 ```ocaml
 [%%contract_states
@@ -195,3 +197,64 @@ labels, see [docs/macros.md](docs/macros.md).
 ## CESK machines
 
 See [the proxy-aware CESK README](examples/cesk-proxy/README.md) for usage and tests.
+
+### Effect contracts on function calls
+
+An effect contract can be attached directly to a single-argument function:
+
+```ocaml
+let[@effect_contract Query (positive |> nonnegative)] fetch n = query n
+```
+
+The operation's request is checked by `positive` on its way out, and its
+response by `nonnegative` on its way back in. Either side can instead use a
+structured contract, including a higher-order callback contract; checks inside
+the resulting wrappers occur when those values are used. See the complete
+runnable [identity-effect example](examples/effect-contract/query.ml) and the
+[macro documentation](docs/macros.md#effect-contracts-on-functions) for callback
+polarity, dynamic handler placement, blame, and current limitations.
+
+The runtime also offers an **open** effect boundary. Define a typed interceptor
+for each operation to monitor, and wrap a function with `effectful_function`:
+
+```ocaml
+open Conteff_lib
+
+type _ Effect.t += Query : int -> int Effect.t
+let query n = Effect.perform (Query n)
+
+let query_contract : Contract.effect_contract =
+  let intercept : type a. a Effect.t -> (unit -> a) option = function
+    | Query n ->
+        Some (fun () ->
+          Contract.forward_effect ~pos:"function" ~neg:"handler" ~loc:"query"
+            ~request:(fun n -> n > 0) ~response:(fun n -> n >= 0)
+            query n)
+    | _ -> None
+  in
+  { intercept }
+
+let fetch n = query n
+let checked_fetch = Contract.effectful_function query_contract fetch
+(* Run checked_fetch under both Contract.run and an outside Query handler. *)
+```
+
+Each call installs a fresh handler around the function body. A matching request
+is checked before the operation is performed again outside that handler; its
+response is checked before the function resumes. A failed request blames `pos`,
+a failed response blames `neg`, and both use `loc`. As with other flat
+contracts, checks require a `Contract.run` or other `Check` handler and obey
+its policy. Exceptions from forwarding and checking are raised at the original
+perform site. If the outside handler never resumes, there is no response to
+check. Effects handled inside the function never cross the boundary, and
+unmatched effects pass through unchanged. Nested boundaries check in crossing
+order. The interceptor runs outside its own boundary; effects produced by its
+checks can therefore reach outer handlers.
+
+This open interceptor is a typed runtime API, distinct from the
+`[@effect_contract ...]` syntax above. The `forward_effect` helper checks flat
+request and response predicates; custom interceptors can implement other
+policies. The attribute supports structured contracts by generating monitors
+and a typed interceptor. OCaml's open effect GADT requires matching and
+reconstructing specific effect constructors rather than automatically
+inspecting all payloads.

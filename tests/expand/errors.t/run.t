@@ -160,3 +160,15 @@ Malformed dep_args contracts must be rejected by the expander.
   > X
   $ ../pp.exe --impl dep_args_arity.ml 2>&1 | grep -v '^\s*$' | tail -1
   Error: dep_args expects a list and a result function
+
+  $ cat > effect_bad.ml <<'X'
+  > let[@effect_contract Query pred] f x = x
+  > X
+  $ ../pp.exe --impl effect_bad.ml 2>&1 | grep -v '^\s*$' | tail -1
+  Error: expected [@effect_contract Operation (request_contract |> response_contract)]
+
+  $ cat > effect_curried.ml <<'X'
+  > let[@effect_contract Query (yes |> yes)] f x y = x + y
+  > X
+  $ ../pp.exe --impl effect_curried.ml 2>&1 | grep -v '^\s*$' | tail -1
+  Error: [@effect_contract] currently supports one function parameter; use a tuple for multiple arguments

@@ -242,7 +242,7 @@ let rewriter =
                           let loc = item.pstr_loc in
                           let body = self#expression env vb.pvb_expr in
                           let wrapped =
-                            Codegen.app ~loc (Codegen.runtime ~loc "Contract" "run")
+                            Codegen.app ~loc (Codegen.runtime ~loc "Contract" "run_deep")
                               [ pexp_fun ~loc Nolabel None (punit ~loc) body ]
                           in
                           let vb = { vb with pvb_expr = wrapped } in
@@ -383,7 +383,7 @@ let rewriter =
           (match payload with
            | PStr [] -> ()
            | _ -> Location.raise_errorf ~loc "[%%contract_main] does not take a payload; use [%%contract_main_state initial] for state");
-          Codegen.app ~loc (Codegen.runtime ~loc "Contract" "run")
+          Codegen.app ~loc (Codegen.runtime ~loc "Contract" "run_deep")
             [ pexp_fun ~loc Nolabel None (punit ~loc) (self#expression env arg) ]
       | Pexp_extension ({ txt = "contract_main"; _ }, _) ->
           Location.raise_errorf ~loc "[%%contract_main] must be applied to an expression: [%%contract_main] e"

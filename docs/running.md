@@ -43,6 +43,7 @@ Run the standalone examples with commands such as:
 dune exec examples/state/increment.exe
 dune exec examples/state/multiple.exe
 dune exec examples/state/increasing.exe
+dune exec examples/effect-contract/query.exe
 dune exec examples/wrap/input.exe
 dune exec examples/encoder/test_encoder.exe
 dune exec examples/merkle/test_merkle.exe
@@ -50,6 +51,11 @@ dune exec examples/ecdh/test_ecdh_protocol.exe
 dune exec examples/ecdh/test_add_points.exe
 dune exec examples/ecdh/test_scalar_mult.exe
 ```
+
+The effect-contract example uses an `Identity` effect to demonstrate overlapping
+request and response ranges, successful checks, and both blame directions. Its PPX-expanded source is saved at
+[`query.expanded.ml`](../macro-expansion/expanded/examples/effect-contract/query.expanded.ml),
+with its input snapshot under `macro-expansion/inputs/`.
 
 The ECDH server/client example uses two terminals:
 
@@ -73,8 +79,9 @@ let%contract_main () =
   Printf.printf "%d\n" value
 ```
 
-The PPX expands this binding to a call to `Conteff_lib.Contract.run`,
-installing the default check handler over its right-hand side.
+The PPX expands this binding to a call to `Conteff_lib.Contract.run_deep`,
+installing a deep check handler over its right-hand side. The expression form
+`[%contract_main] e` uses the same handler.
 
 For a single integer state, use `[%contract_main_state initial]`:
 
@@ -87,8 +94,9 @@ let () =
      Printf.printf "%d\n" (Contract.get_state ()))
 ```
 
-It expands to `Contract.with_state ~initial (fun () -> ...)`, handling both
-state and checks and discarding the final state. Use `Contract.with_state_result`
+It expands to `Contract.with_state ~initial (fun () -> ...)`, whose shallow
+state handler wraps a separate deep check handler, and discards the final state.
+Use `Contract.with_state_result`
 directly if the final state must be returned outside the handler. For multiple
 independently typed slots, declare `[%%contract_states ...]` and use
 `[%contract_main_states]`; see

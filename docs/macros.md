@@ -20,9 +20,9 @@ dune exec tests/expand/pp.exe -- --impl path/to/file.ml
 | `[%mon c ~pos:p ~neg:n ~loc:j] e` | Monitor `e` with contract `c`; all three labels are optional. |
 | `let[@contract c] x = e` | Bind a contracted value; supported at structure and expression level, including `rec`. |
 | `[%hijack] e`, `[%hijack policy] e` | Handle checks in `e` with `unchecked` or the given policy. |
-| `[%contract_main] e` | Run `e` under the default check handler. |
-| `let%contract_main () = e` | Structure-level unit binding whose RHS runs under the default handler. |
-| `[%contract_main_state initial] e` | Run `e` with one integer state and check handler, returning only its result. |
+| `[%contract_main] e` | Run `e` under the deep check handler (`Contract.run_deep`). |
+| `let%contract_main () = e` | Structure-level unit binding whose RHS runs under `Contract.run_deep`. |
+| `[%contract_main_state initial] e` | Run `e` with one integer state around a separate deep check handler, returning only its result. |
 | `[%%contract_states let a : t = init and ...]` | Declare a group of typed named states and generate its operations and handler. |
 | `[%contract_get_a]`, `[%contract_set_a e]` | Get or set the declared named state `a`. |
 | `[%contract_main_states] e` | Run `e` with the generated handler and fresh initial values, returning only its result. |
@@ -30,6 +30,13 @@ dune exec tests/expand/pp.exe -- --impl path/to/file.ml
 ### Contract language
 
 * `pred` is a flat contract: an expression of type `'a -> bool`.
+* `custom projection` installs a user-defined projection of type
+  `pos:string -> neg:string -> loc:string -> 'a -> 'a`. The projection gets
+  the current boundary labels, including swaps in function domains. It is
+  responsible for monitoring and blame; it may call `Contract.check`, perform
+  state effects, and wrap higher-order values. It composes with other contract
+  forms. Its expression is hoisted like a predicate, not its application.
+  Like ordinary monitors, it does not install a check or state handler.
 * `c1 @-> c2` is a function contract; arrows associate to the right.
 * `dep c1 (fun x -> c2)` is a dependent function contract. Its range can
   refer to `x`; the range must be syntactically a single-parameter `fun`.
@@ -261,11 +268,11 @@ From `pp`, `let h = [%hijack] work`, `let m = [%contract_main] work`, and
 let h =
   Conteff_lib.Contract.with_policy Conteff_lib.Contract.unchecked
     (fun () -> work)
-let m = Conteff_lib.Contract.run (fun () -> work)
+let m = Conteff_lib.Contract.run_deep (fun () -> work)
 let s = Conteff_lib.Contract.with_state ~initial:0 (fun () -> work)
 ```
 
-`let%contract_main () = e` similarly wraps the RHS in `Contract.run`; it
+`let%contract_main () = e` similarly wraps the RHS in `Contract.run_deep`; it
 requires one nonrecursive unit binding. `[%contract_main]` takes no payload.
 The handler covers the dynamic execution of its body, not later calls to a
 function returned by it. The same is true for hijacking: a wrapper created
@@ -331,7 +338,7 @@ let result = [%contract_main_states]
 ```
 
 The declaration generates typed `Get`/`Set` effects and helper functions for
-each name plus one shared shallow handler. Each entry-point execution evaluates
+each name plus one shared shallow state handler. Each entry-point execution evaluates
 each initializer once, in declaration order, and starts a fresh state. These
 expressions are evaluated **before** the generated handler is installed: they
 cannot use this fresh state or rely on it to handle checks. They have ordinary
@@ -348,9 +355,8 @@ let result =
        __conteff_contract_state_b_get ())
 ```
 
-For a concrete expanded program with `int` and `string` slots, see
-[`multiple.expanded.ml`](../macro-expansion/expanded/examples/state/multiple.expanded.ml).
-The generated code includes these pieces (formatting simplified):
+For a program with `int` and `string` slots, the generated code includes
+these pieces (formatting simplified):
 
 ```ocaml
 type _ Effect.t +=
@@ -368,10 +374,10 @@ let __conteff_contract_state_calls_set value =
 ```
 
 Its runner initializes both states and uses an answer type containing
-`int * (string * unit)`. Its `effc` has one branch for each get and set plus a
-`Contract.Check` branch. That check branch installs the same handler around
-the predicate and resumed continuation, so their state changes are threaded
-together. Inspect the complete output or run the source with:
+`int * (string * unit)`. Its `effc` has one branch for each get and set; it
+does not handle `Contract.Check`. Instead, the shallow state handler wraps
+`Contract.run_deep thunk`, so state effects from predicates and the resumed
+program are threaded together. Inspect the current output or run the source with:
 
 ```sh
 dune exec tests/expand/pp.exe -- --impl examples/state/multiple.ml
@@ -379,9 +385,8 @@ dune exec examples/state/multiple.exe
 ```
 
 For a contract that rejects inputs below the previous accepted input, run
-`dune exec examples/state/increasing.exe`; its full expansion is
-[`increasing.expanded.ml`](../macro-expansion/expanded/examples/state/increasing.expanded.ml).
-Its initial state is `None`, so the first integer is accepted regardless of sign.
+`dune exec examples/state/increasing.exe`. Its initial state is `None`, so the
+first integer is accepted regardless of sign.
 
 Use the declaration before references to its generated operations and entry
 point, in their lexical scope. Names must be unique within the declaration;
@@ -390,13 +395,13 @@ name, so avoid multiple declaration groups in the same scope. Named operations
 without their corresponding generated handler are unhandled effects if no
 appropriate outer handler exists.
 
-Both state handlers also handle `Check` themselves: predicates, nested checks,
-and resumed continuation share the state. Predicate updates survive a failed
-check or predicate exception when that exception is caught inside the handled
-body, and subsequent state operations still work. See
-`tests/unit/test_state.ml` and `tests/unit/test_multi_state.ml`. Do not put an
-ordinary `contract_main` handler around the part whose checks need to be
-handled by the state-aware handler: the nearest handler handles the check.
+Both state entry points wrap a separate deep `Check` handler inside the
+shallow state handler. Predicates, nested checks, and the resumed continuation
+share the state. Predicate updates survive a failed check or predicate exception
+when that exception is caught inside the handled body, and subsequent state
+operations still work. `contract_main` can be nested inside or outside either
+state entry point; a nearer policy handler may instead alter check behavior.
+See `tests/unit/test_state.ml` and `tests/unit/test_multi_state.ml`.
 
 ## Diagnostics and verification
 
@@ -413,3 +418,80 @@ rewrites to a helper name and normally produces an OCaml unbound-value error. Se
 blame and higher-order cases are exercised in `tests/unit/test_flat.ml`,
 `test_function.ml`, `test_dependent.ml`, `test_tuple.ml`, `test_box.ml`, and
 `test_let.ml`.
+
+## Effect contracts on functions
+
+A function binding can specify checks for an effect crossing its dynamic
+boundary, using `K1 |> K2` for the outgoing request and incoming response:
+
+```ocaml
+type _ Effect.t += Query : int -> int Effect.t
+let positive n = n > 0
+let nonnegative n = n >= 0
+let[@effect_contract Query (positive |> nonnegative)] fetch n =
+  Effect.perform (Query n)
+```
+
+Here `|>` is contract syntax, not function application. `Query` must be a
+unary effect constructor (qualified names are supported); for an operation
+without data, define it with a `unit` payload. Each side accepts the contract
+language above, including functions, dependent functions, tuples, boxes,
+vectors, and custom projections, as well as flat predicates. The annotated
+binding must denote a function accepting one unlabelled argument; use a tuple
+for multiple arguments. The handler covers that application, not later calls to
+a function returned by it. Explicit syntactically multi-argument bindings are
+rejected to avoid silently leaving later applications unmonitored.
+
+Each call installs an effect boundary. The request is monitored before the same
+operation is re-performed to an outer handler; the response is monitored before
+resuming the function. The request's positive party is the annotated binding;
+the response's positive party is the use site (or `external` for an exported
+function). Both use the binding's qualified name as the contract label. For
+flat contracts, a failed request blames the binding and a failed response
+blames the use site. `Contract.run` or another `Check` handler must cover each
+actual check, in addition to the outer application effect handler. Exceptions
+from forwarding or immediate checks are raised at the original perform site;
+if the outer handler does not resume, there is no response to monitor. Effects
+handled inside the function and unrelated effects are not intercepted.
+
+For example, both the request and response of this operation are callbacks:
+
+```ocaml
+type _ Effect.t += Callback : (int -> int) -> (int -> int) Effect.t
+let is_pos n = n > 0
+let is_even n = n mod 2 = 0
+let[@effect_contract Callback ((is_pos @-> is_even) |> (is_pos @-> is_even))]
+    use_callback () =
+  let reply = Effect.perform (Callback (fun n -> n + 1)) in
+  reply 1
+```
+
+The outgoing request callback is provided by the binding: a bad callback result
+blames the binding, while a bad argument supplied to it blames the use site.
+The incoming response callback is provided by the context: a bad result blames
+the use site, while a bad argument supplied to it blames the binding. Nested
+function domains reverse polarity again; the contract label remains the binding.
+These are the usual monitor rules, not special callback checks.
+
+Higher-order monitoring passes a wrapped value across the boundary; checks on
+its arguments and results happen when the wrapper is subsequently used, not
+necessarily when the effect crosses. In particular, an outer effect handler may
+save the request callback or return a callback that escapes. A suitable `Check`
+handler must cover those later calls too: the handler dynamically enclosing
+each use determines its policy, and may differ from the one around the original
+function application. The effect boundary is not captured in the callback: a
+request callback invoked by the outer operation handler runs outside that
+boundary, whereas a response callback invoked by the resumed function runs
+inside it. If either is invoked later, its effects see the handlers at that use.
+
+Attributes can be repeated for distinct effects and combined with `[@contract
+...]`. The ordinary function contract wraps the effect boundary, so its domain
+and result checks happen outside that boundary. Predicate and projection
+expressions outside dependent ranges are constructed when the monitored binding
+is used; dependent ranges are constructed when their arguments are supplied.
+Flat checks reached while monitoring a value run at each crossing; checks
+inside wrappers occur on use as described above. The example
+[`query.ml`](../examples/effect-contract/query.ml) contains a complete
+executable with an `Identity` effect and an outer handler, showing overlapping
+request and response ranges. Callback polarity and handler placement are also
+exercised in `tests/unit/test_effect_attribute.ml`.

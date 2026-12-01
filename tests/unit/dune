@@ -1,7 +1,7 @@
 (tests
  (names test_runtime test_flat test_function test_dependent test_tuple test_let
-  test_hijack test_box test_state test_multi_state test_mon_scope test_effect_contract test_effect_attribute test_custom_projection)
+  test_hijack test_box test_state test_multi_state test_mon_scope test_effect_contract test_deep_effect_contract test_deep_run test_effect_attribute test_custom_projection test_tuple_function)
  (modules helpers test_runtime test_flat test_function test_dependent test_tuple
-  test_let test_hijack test_box test_state test_multi_state test_mon_scope test_effect_contract test_effect_attribute test_custom_projection)
+  test_let test_hijack test_box test_state test_multi_state test_mon_scope test_effect_contract test_deep_effect_contract test_deep_run test_effect_attribute test_custom_projection test_tuple_function)
  (preprocess (pps conteff))
  (libraries alcotest conteff.lib))

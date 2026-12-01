@@ -1,0 +1,11 @@
+(executable
+ (name higher_order)
+ (modules higher_order)
+ (preprocess (pps conteff))
+ (libraries conteff.lib))
+
+; This file is the PPX output, compiled directly without preprocessing.
+(executable
+ (name higher_order_expanded)
+ (modules higher_order_expanded)
+ (libraries conteff.lib))

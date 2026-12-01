@@ -94,6 +94,30 @@ let deep_preserved () =
   Alcotest.(check int) "old deep runtime" 3
     (D.run (fun () -> D.check ~pos:"p" ~loc:"j" (fun x -> x > 0) 3))
 
+(* Both handler orderings matter: a predicate's state effects must reach the
+   state handler even when the default Check handler is the nearer boundary. *)
+let main_and_state_composition () =
+  let exercise run =
+    run (fun () ->
+      let nested x = Contract.set_state (Contract.get_state () + 2); x > 0 in
+      let outer x =
+        Contract.set_state (Contract.get_state () + 1);
+        ignore (check nested x);
+        Contract.set_state (Contract.get_state () + 4);
+        true in
+      ignore (check outer 1);
+      Alcotest.(check int) "nested predicate updates" 7 (Contract.get_state ());
+      (try ignore (check (fun _ -> Contract.set_state 20; false) 2)
+       with Contract.Blame { party = "server"; contract = "state" } -> ());
+      let after_blame = Contract.get_state () in
+      ignore (check (fun _ -> Contract.set_state (Contract.get_state () + 1); true) 3);
+      (after_blame, Contract.get_state ())) in
+  let state_outer f = [%contract_main_state 0] ([%contract_main] (f ())) in
+  let main_outer f = [%contract_main] ([%contract_main_state 0] (f ())) in
+  Alcotest.(check (pair int int)) "state outside main" (20, 21) (exercise state_outer);
+  Alcotest.(check (pair int int)) "main outside state" (20, 21) (exercise main_outer)
+
+
 let () = Alcotest.run "shallow state"
   [ "state", [case "increasing inputs" increasing_calls;
               case "equal inputs" equal_calls;
@@ -104,4 +128,5 @@ let () = Alcotest.run "shallow state"
               case "independent runs" isolated_runs;
               case "main_state initial expression" main_state_initial;
               case "increment every function call" increment_calls;
-              case "deep runtime preserved" deep_preserved] ]
+              case "deep runtime preserved" deep_preserved;
+              case "main and state composition" main_and_state_composition] ]

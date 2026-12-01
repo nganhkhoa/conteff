@@ -1,0 +1,4 @@
+(executable
+ (name query)
+ (preprocess (pps conteff))
+ (libraries conteff.lib))
