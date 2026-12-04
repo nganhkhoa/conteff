@@ -1,5 +1,5 @@
 (tests
- (names allow_call ghost_state must_call non_reentrant termination
+ (names allow_call ghost_state must_call must_call_fresh non_reentrant termination
         exceptions framing purity restricted_effect union_contracts)
  (preprocess (pps conteff))
  (libraries conteff.lib))

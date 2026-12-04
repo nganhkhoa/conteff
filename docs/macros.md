@@ -35,7 +35,8 @@ dune exec tests/expand/pp.exe -- --impl path/to/file.ml
   the current boundary labels, including swaps in function domains. It is
   responsible for monitoring and blame; it may call `Contract.check`, perform
   state effects, and wrap higher-order values. It composes with other contract
-  forms. Its expression is hoisted like a predicate, not its application.
+  forms. Its expression is evaluated when the monitor is constructed, not when
+  the projection is applied.
   Like ordinary monitors, it does not install a check or state handler.
 * `c1 @-> c2` is a function contract; arrows associate to the right.
 * `dep c1 (fun x -> c2)` is a dependent function contract. Its range can
@@ -75,25 +76,23 @@ A name is in scope only in later domains and the result, not its own domain:
 argument `x` in the second. A `dep` binder can be a pattern such as
 `fun (x, y) -> ...`; `dep_args` binders cannot.
 
-At each curried stage, the current domain predicate is constructed before the
-monitored function or partial application at that stage; the next domain is
-constructed when the preceding argument is supplied. Each dependent domain
-is monitored twice per application, as described below. Thus stateful or
-otherwise effectful predicates must account for both checks.
+At each curried stage, dependent binders scope over later domains and the
+result. Each dependent domain is monitored twice per application, as described
+below. Thus stateful or otherwise effectful predicates must account for both
+checks.
 
 The older type-payload binding syntax remains supported, e.g.
 `let[@contract : is_pos -> is_pos] f x = x` and
 `let[@contract : is_pos -> above dep] f x = x`, where `above x result`
 produces the dependent range predicate. Expression payloads are more general.
 
-At each monitor construction, predicate expressions outside dependent ranges
-are hoisted and evaluated once, left to right, before the monitored expression.
-A dependent range is hoisted later, under its binder on each call; nested
-ranges are staged in the same way. For contracted bindings, a monitor may be
-constructed again at each rewritten use (and, for an exported function, on
-application), so this is not necessarily once per binding. Function calls,
-box operations, and vector operations are checked when used, not merely when
-the wrapper is constructed.
+Flat predicate expressions are captured in closures at monitor construction,
+but evaluated and applied only when the handler invokes the predicate. They
+are evaluated once per invocation, not once per wrapper; unchecked or unhandled
+checks do not evaluate them. Dependent ranges capture their binders at the
+corresponding application. Predicate expression effects run in the handler's
+context, just like effects in predicate bodies. Custom projection expressions
+are instead evaluated at monitor construction, under the applicable binder.
 
 ## Monitor expansions
 
@@ -108,7 +107,7 @@ expands to:
 
 ```ocaml
 let a =
-  let __conteff_pred1 = pred in
+  let __conteff_pred1 __conteff_value2 = pred __conteff_value2 in
   Conteff_lib.Contract.check ~pos:"k" ~loc:"j" __conteff_pred1 value
 ```
 
@@ -122,8 +121,8 @@ For `let f = [%mon (yes @-> no) ~pos:"k" ~neg:"l" ~loc:"j"] g`,
 
 ```ocaml
 let f =
-  let __conteff_pred2 = yes in
-  let __conteff_pred3 = no in
+  let __conteff_pred2 value = yes value in
+  let __conteff_pred3 value = no value in
   let __conteff_f4 = g in
   fun __conteff_x5 ->
     Conteff_lib.Contract.check ~pos:"k" ~loc:"j" __conteff_pred3
@@ -136,13 +135,13 @@ For `let d = [%mon dep yes (fun y -> gt y) ~pos:"k" ~neg:"l" ~loc:"j"] g`:
 
 ```ocaml
 let d =
-  let __conteff_pred6 = yes in
+  let __conteff_pred6 value = yes value in
   let __conteff_f7 = g in
   fun __conteff_x8 ->
     let y =
       Conteff_lib.Contract.check ~pos:"l" ~loc:"j" __conteff_pred6
         __conteff_x8 in
-    let __conteff_pred9 = gt y in
+    let __conteff_pred9 value = gt y value in
     Conteff_lib.Contract.check ~pos:"k" ~loc:"j" __conteff_pred9
       (__conteff_f7
          (Conteff_lib.Contract.check ~pos:"l" ~loc:"j" __conteff_pred6
@@ -158,8 +157,8 @@ For `let p = [%mon (yes, no) ~pos:"k" ~neg:"l" ~loc:"j"] (1, 2)`:
 
 ```ocaml
 let p =
-  let __conteff_pred10 = yes in
-  let __conteff_pred11 = no in
+  let __conteff_pred10 value = yes value in
+  let __conteff_pred11 value = no value in
   let (__conteff_v12, __conteff_v13) = (1, 2) in
   let __conteff_r14 =
     Conteff_lib.Contract.check ~pos:"k" ~loc:"j" __conteff_pred10
@@ -486,10 +485,9 @@ inside it. If either is invoked later, its effects see the handlers at that use.
 
 Attributes can be repeated for distinct effects and combined with `[@contract
 ...]`. The ordinary function contract wraps the effect boundary, so its domain
-and result checks happen outside that boundary. Predicate and projection
-expressions outside dependent ranges are constructed when the monitored binding
-is used; dependent ranges are constructed when their arguments are supplied.
-Flat checks reached while monitoring a value run at each crossing; checks
+and result checks happen outside that boundary. Predicate expressions are evaluated when a handler invokes each flat check;
+projection expressions are evaluated when the monitor is constructed, or
+under the dependent binder for a dependent range. Flat checks run at each crossing; checks
 inside wrappers occur on use as described above. The example
 [`query.ml`](../examples/effect-contract/query.ml) contains a complete
 executable with an `Identity` effect and an outer handler, showing overlapping

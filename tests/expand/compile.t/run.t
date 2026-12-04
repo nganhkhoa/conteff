@@ -7,7 +7,7 @@ C-Mon-Flat: a flat contract is a perform, no handler.
   > X
   $ ../pp.exe --impl flat.ml
   let x =
-    let __conteff_pred1 = is_zero in
+    let __conteff_pred1 __conteff_value2 = is_zero __conteff_value2 in
     Conteff_lib.Contract.check ~pos:"k" ~loc:"j" __conteff_pred1 0
 
 C-Mon-Func: wrapper lambdas, labels swapped for the argument.
@@ -17,14 +17,14 @@ C-Mon-Func: wrapper lambdas, labels swapped for the argument.
   > X
   $ ../pp.exe --impl func.ml
   let f =
-    let __conteff_pred1 = yes in
-    let __conteff_pred2 = no in
-    let __conteff_f3 = g in
-    fun __conteff_x4 ->
-      Conteff_lib.Contract.check ~pos:"k" ~loc:"j" __conteff_pred2
-        (__conteff_f3
+    let __conteff_pred1 __conteff_value2 = yes __conteff_value2 in
+    let __conteff_pred3 __conteff_value4 = no __conteff_value4 in
+    let __conteff_f5 = g in
+    fun __conteff_x6 ->
+      Conteff_lib.Contract.check ~pos:"k" ~loc:"j" __conteff_pred3
+        (__conteff_f5
            (Conteff_lib.Contract.check ~pos:"l" ~loc:"j" __conteff_pred1
-              __conteff_x4))
+              __conteff_x6))
 
 C-Mon-Dep: the argument is monitored a second time with (l, j) for the range.
 
@@ -33,17 +33,17 @@ C-Mon-Dep: the argument is monitored a second time with (l, j) for the range.
   > X
   $ ../pp.exe --impl dep.ml
   let f =
-    let __conteff_pred1 = yes in
-    let __conteff_f2 = g in
-    fun __conteff_x3 ->
+    let __conteff_pred1 __conteff_value2 = yes __conteff_value2 in
+    let __conteff_f3 = g in
+    fun __conteff_x4 ->
       let y =
         Conteff_lib.Contract.check ~pos:"l" ~loc:"j" __conteff_pred1
-          __conteff_x3 in
-      let __conteff_pred4 = gt y in
-      Conteff_lib.Contract.check ~pos:"k" ~loc:"j" __conteff_pred4
-        (__conteff_f2
+          __conteff_x4 in
+      let __conteff_pred5 __conteff_value6 = gt y __conteff_value6 in
+      Conteff_lib.Contract.check ~pos:"k" ~loc:"j" __conteff_pred5
+        (__conteff_f3
            (Conteff_lib.Contract.check ~pos:"l" ~loc:"j" __conteff_pred1
-              __conteff_x3))
+              __conteff_x4))
 
 C-Mon-Tuple
 
@@ -52,14 +52,14 @@ C-Mon-Tuple
   > X
   $ ../pp.exe --impl tuple.ml
   let p =
-    let __conteff_pred1 = yes in
-    let __conteff_pred2 = no in
-    let (__conteff_v3, __conteff_v4) = (1, 2) in
-    let __conteff_r5 =
-      Conteff_lib.Contract.check ~pos:"k" ~loc:"j" __conteff_pred1 __conteff_v3 in
-    let __conteff_r6 =
-      Conteff_lib.Contract.check ~pos:"k" ~loc:"j" __conteff_pred2 __conteff_v4 in
-    (__conteff_r5, __conteff_r6)
+    let __conteff_pred1 __conteff_value2 = yes __conteff_value2 in
+    let __conteff_pred3 __conteff_value4 = no __conteff_value4 in
+    let (__conteff_v5, __conteff_v6) = (1, 2) in
+    let __conteff_r7 =
+      Conteff_lib.Contract.check ~pos:"k" ~loc:"j" __conteff_pred1 __conteff_v5 in
+    let __conteff_r8 =
+      Conteff_lib.Contract.check ~pos:"k" ~loc:"j" __conteff_pred3 __conteff_v6 in
+    (__conteff_r7, __conteff_r8)
 
 C-Hijack: a handler around the compiled expression.
 
@@ -71,7 +71,7 @@ C-Hijack: a handler around the compiled expression.
   let a =
     Conteff_lib.Contract.with_policy Conteff_lib.Contract.unchecked
       (fun () ->
-         let __conteff_pred1 = no in
+         let __conteff_pred1 __conteff_value2 = no __conteff_value2 in
          Conteff_lib.Contract.check ~pos:"k" ~loc:"j" __conteff_pred1 1)
   let b = Conteff_lib.Contract.with_policy my_policy (fun () -> e)
 
@@ -85,17 +85,17 @@ supply the negative label, and the name is exported for other modules.
   $ ../pp.exe --impl binding.ml
   let __conteff_raw_f_2 (x : int) : int= x
   let __conteff_mon_f_1 __conteff_neg3 =
-    let __conteff_pred4 = pos in
-    let __conteff_pred5 = pos in
-    let __conteff_f6 = __conteff_raw_f_2 in
-    fun __conteff_x7 ->
+    let __conteff_pred4 __conteff_value5 = pos __conteff_value5 in
+    let __conteff_pred6 __conteff_value7 = pos __conteff_value7 in
+    let __conteff_f8 = __conteff_raw_f_2 in
+    fun __conteff_x9 ->
       Conteff_lib.Contract.check ~pos:"Binding.f" ~loc:"Binding.f"
-        __conteff_pred5
-        (__conteff_f6
+        __conteff_pred6
+        (__conteff_f8
            (Conteff_lib.Contract.check ~pos:__conteff_neg3 ~loc:"Binding.f"
-              __conteff_pred4 __conteff_x7))
-  let f __conteff_a8 = __conteff_mon_f_1 "external" __conteff_a8[@@warning
-                                                                  "-32"]
+              __conteff_pred4 __conteff_x9))
+  let f __conteff_a10 = __conteff_mon_f_1 "external" __conteff_a10[@@warning
+                                                                    "-32"]
   let client () = (__conteff_mon_f_1 "Binding.client") 1
 
 C-Main: the program entry point is wrapped in the default contract handler.
@@ -110,7 +110,7 @@ C-Main: the program entry point is wrapped in the default contract handler.
     Conteff_lib.Contract.run_deep
       (fun () ->
          ignore
-           (let __conteff_pred1 = is_pos in
+           (let __conteff_pred1 __conteff_value2 = is_pos __conteff_value2 in
             Conteff_lib.Contract.check ~pos:"p" ~loc:"m" __conteff_pred1 1))
 
 C-Main-binding: let%contract_main annotates the program entry point.
@@ -125,7 +125,7 @@ C-Main-binding: let%contract_main annotates the program entry point.
     Conteff_lib.Contract.run_deep
       (fun () ->
          ignore
-           (let __conteff_pred1 = is_pos in
+           (let __conteff_pred1 __conteff_value2 = is_pos __conteff_value2 in
             Conteff_lib.Contract.check ~pos:"p" ~loc:"m" __conteff_pred1 1))
 
 State-aware entry points accept an initial expression and wrap the body in a
@@ -139,7 +139,7 @@ single state-aware handler, rather than nesting the ordinary main handler.
   let x =
     Conteff_lib.Contract.with_state ~initial:(initial ())
       (fun () ->
-         let __conteff_pred1 = is_pos in
+         let __conteff_pred1 __conteff_value2 = is_pos __conteff_value2 in
          Conteff_lib.Contract.check ~pos:"server" ~loc:"main_state.ml:1"
            __conteff_pred1 value)
   let y = Conteff_lib.Contract.with_state ~initial:42 (fun () -> work ())

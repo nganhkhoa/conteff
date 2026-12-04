@@ -24,6 +24,7 @@ dune runtest examples/capabilities
 | Allow call | `allow_call.ml` | A ghost permission bit gates callback entry. |
 | Ghost state | `ghost_state.ml` | Ghost state enforces A-before-B, then a final contract checks completion and resets it. |
 | Must call | `must_call.ml` | A callback records entry; a final check requires it. |
+| Must call, fresh state | `must_call_fresh.ml` | Each program invocation gets its own state handler, without a manual reset. |
 | Non-reentrant | `non_reentrant.ml` | Entry and normal-return checks manage a busy bit. |
 | Termination | `termination.ml` | Instrumented finite entries must have decreasing natural ranks. |
 | Exceptions | `exceptions.ml` | An explicit algebraic raise request is rejected or handled by an outer aborting handler. |

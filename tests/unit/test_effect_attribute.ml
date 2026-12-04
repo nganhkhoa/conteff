@@ -185,19 +185,18 @@ let caught_blame () =
   in
   check_int 12 (fun () -> handle ~query:Fun.id f)
 
-(* Predicate expressions construct predicates at each use of the protected
-   binding. The resulting wrapper may be applied repeatedly without rebuilding
-   the predicates; checks themselves run once per operation. *)
+(* Predicate expressions are evaluated only when a check is enforced,
+   including when the same wrapper is reused. *)
 let predicate_evaluation () =
   let constructions = ref 0 and checks = ref 0 in
   let make () = incr constructions; fun n -> incr checks; n > 0 in
   let[@effect_contract Query (make () |> make ())] f x = query x in
   Alcotest.(check int) "no eager construction" 0 !constructions;
   let saved = f in
-  Alcotest.(check int) "one construction per predicate" 2 !constructions;
+  Alcotest.(check int) "wrapper does not construct predicates" 0 !constructions;
   Alcotest.(check int) "no eager checks" 0 !checks;
   check_int 3 (fun () -> handle ~query:Fun.id (fun () -> saved 1 + saved 2));
-  Alcotest.(check int) "wrapper reused" 2 !constructions;
+  Alcotest.(check int) "constructed per check" 4 !constructions;
   Alcotest.(check int) "two checks per effect" 4 !checks
 
 (* Both sides of this operation carry functions. The handler invokes the

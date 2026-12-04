@@ -36,13 +36,13 @@ The older binding type-payload syntax, `[@contract : k1 -> k2]` and
 
 ## Rules
 
-For each monitor construction, predicate expressions outside dependent ranges
-are hoisted into fresh bindings (`__conteff_predN`), left to right, before
-the monitored expression. A dependent range is hoisted under its binder at
-each invocation, so later stages of a `dep_args` contract are constructed at
-the corresponding partial application. Predicate *execution* occurs at each
-check, not at hoisting. The following rules are schematic; labels and names
-in generated code may differ.
+For each monitor construction, flat predicate expressions are captured in
+fresh closures (`__conteff_predN`), preserving lexical scope. A handler invoking
+a check evaluates and applies the corresponding expression once per invocation;
+an unchecked or unhandled check never evaluates it. Dependent range closures
+capture their binder at the corresponding application. Custom projection
+expressions are evaluated when their monitor is constructed. The following
+rules are schematic; labels and names in generated code may differ.
 
 **C-Mon-Flat.** The check performs `Check`; the monitor installs no handler:
 
@@ -66,8 +66,8 @@ let f = e in fun x ->
   mon k l j κ2 (f (mon l k j κ1 x))
 ```
 
-The range's predicates are constructed after binding `y`, before the second
-monitor and call to `f`. The domain is monitored twice; an effectful flat
+The range's predicate closures capture `y`; their expressions are evaluated
+when checked. The domain is monitored twice; an effectful flat
 predicate can therefore run twice per call. For a higher-order domain, a
 range contract that misuses its view of the argument can blame `j`; the
 argument supplied to `f` instead uses `k` as its client.
@@ -130,7 +130,7 @@ For a function contract the export is eta-expanded instead:
 `let x a = __mon_x "external" a`. Local contracted bindings have raw and
 monitor bindings in their lexical scope but no exported `external` binding.
 Each invocation of the generated monitor constructs its own monitor and
-hoists its predicates; in particular, the function export constructs one on
+captures its predicates; in particular, the function export constructs one on
 application, rather than at module initialization.
 
 Unqualified uses of `x` in the same compilation unit are replaced by

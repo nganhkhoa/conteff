@@ -286,12 +286,14 @@ let
   [@contract dep_args
     [
       (classname, Conteff_lib.Contract.any);
-      (methodname, let classdef = perform (GetClass classname) in
-        class_has_method classdef)
+      (methodname, custom (let classdef = perform (GetClass classname) in
+        fun ~pos ~neg:_ ~loc value ->
+          Conteff_lib.Contract.check ~pos ~loc (class_has_method classdef) value))
     ]
     (fun classname methodname ->
-      let expected = lookup_method classname methodname in
-      is_expected_result expected)
+      custom (let expected = lookup_method classname methodname in
+        fun ~pos ~neg:_ ~loc value ->
+          Conteff_lib.Contract.check ~pos ~loc (is_expected_result expected) value))
   ]
   fetch_method classname methodname =
   match perform (GetClass classname) with
@@ -530,8 +532,9 @@ let
   [@contract dep_args
     [
       (classname, Conteff_lib.Contract.any);
-      (args, let classdef = perform (GetClass classname) in
-        valid_constructor_arguments classdef)
+      (args, custom (let classdef = perform (GetClass classname) in
+        fun ~pos ~neg:_ ~loc value ->
+          Conteff_lib.Contract.check ~pos ~loc (valid_constructor_arguments classdef) value))
     ]
     (fun classname args -> Conteff_lib.Contract.any)
   ]

@@ -90,11 +90,11 @@ let domain_checked_before_body () =
   ignore (Contract.run (fun () -> f 1));
   Alcotest.(check (list string)) "order" [ "dom"; "body"; "rng" ] (List.rev !log)
 
-let contract_evaluated_once () =
+let contract_evaluated_per_check () =
   let made = ref 0 in
   let f = [%mon (incr made; is_pos) @-> yes] succ in
   ignore (Contract.run (fun () -> f 1 + f 2 + f 3));
-  Alcotest.(check int) "contract expression evaluated" 1 !made
+  Alcotest.(check int) "contract expression evaluated per check" 3 !made
 
 let polymorphic_wrapped () =
   let id = [%mon yes @-> yes] (fun x -> x) in
@@ -119,5 +119,5 @@ let () =
           case "every call checked" every_call_checked;
           case "two checks per call" two_checks_per_call;
           case "domain before body" domain_checked_before_body;
-          case "contract evaluated once" contract_evaluated_once;
+          case "contract evaluated per check" contract_evaluated_per_check;
           case "polymorphic" polymorphic_wrapped ] ) ]

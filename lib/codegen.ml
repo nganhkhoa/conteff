@@ -31,9 +31,10 @@ let fun_ ~loc x body = pexp_fun ~loc Nolabel None (pvar ~loc x) body
 
 let app ~loc f args = pexp_apply ~loc f (List.map (fun a -> (Nolabel, a)) args)
 
-(* Evaluate contract expressions first: predicates and custom projections are
-   bound once before the monitored expression, preventing variable capture.
-   Expressions inside a dependent range are bound later, under its binder. *)
+(* Bind predicate closures before the monitored expression to preserve lexical
+   scope, but evaluate each predicate expression only when a handler calls it.
+   Custom projections remain eagerly constructed. Dependent range closures
+   are bound later, under their binder. *)
 let rec hoist (c : Syntax.t) : (string * expression) list * Syntax.t =
   match c with
   | Flat ({ pexp_desc = Pexp_extension ({ txt; _ },
@@ -43,7 +44,9 @@ let rec hoist (c : Syntax.t) : (string * expression) list * Syntax.t =
       ([ (x, projection) ], Syntax.custom ~loc:e.pexp_loc (evar ~loc:e.pexp_loc x))
   | Flat e ->
       let x = gensym "pred" in
-      ([ (x, e) ], Flat (evar ~loc:e.pexp_loc x))
+      let arg = gensym "value" in
+      let pred = fun_ ~loc:e.pexp_loc arg (app ~loc:e.pexp_loc e [ evar ~loc:e.pexp_loc arg ]) in
+      ([ (x, pred) ], Flat (evar ~loc:e.pexp_loc x))
   | Fun (a, b) ->
       let ba, a = hoist a in
       let bb, b = hoist b in
@@ -127,8 +130,7 @@ let rec mon ~loc ~pos ~neg ~cl (c : Syntax.t) (e : expression) : expression =
              (Labelled "set",
               fun_ ~loc i (fun_ ~loc v (set (mon ~loc ~pos:neg ~neg:pos ~cl c (evar ~loc v))))) ])
 
-(* Entry point: (mon pos neg cl c e) with the contract's predicates
-   evaluated first. *)
+(* Entry point: (mon pos neg cl c e), capturing predicates in their lexical scope. *)
 let monitor ~loc ~pos ~neg ~cl (c : Syntax.t) (e : expression) : expression =
   let binds, c = hoist c in
   bind_all ~loc binds (mon ~loc ~pos ~neg ~cl c e)
