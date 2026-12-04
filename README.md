@@ -2,54 +2,49 @@
 
 This project tries to implement software contracts using effects and effect handlers. OCaml has support for effects, but not contracts, which is an ideal choice for implementation.
 
-## Use
+## Installation and use
 
-Add this project to the dune dependency.
+The implementation requires **OCaml 5** (for effect handlers), Dune 3.20 or
+later, and opam. For example, create an OCaml 5.3 switch and install the
+package from the `main` branch:
 
+```sh
+opam switch create conteff 5.3.0
+eval "$(opam env)"
+opam pin add conteff 'git+https://github.com/nganhkhoa/conteff.git#main'
 ```
-opam pin add conteff git+https://github.com/nganhkhoa/conteff.git
-```
+
+Opam installs Dune, `ppxlib`, and the other declared dependencies. The CESK
+examples are not installed as part of the package; building those examples
+separately also requires `sexplib` and `ppx_deriving`.
+
+In an application, set `(lang dune 3.20)` in `dune-project` and enable the
+PPX and runtime in `dune`:
 
 ```dune
-; dune-project
-(package
- (name your_package)
- (depends
-  (ocaml (>= 5.0))
-  (dune (>= 3.0))
-  (conteff)
- ))
-```
-
-```dune
-; dune
 (executable
  (name main)
- (public_name app)
- (preprocess (pps conteff)))
+ (preprocess (pps conteff))
+ (libraries conteff.lib))
 ```
 
-Annotate bindings with contracts, or monitor expressions directly. More details are in
-[./docs/contract-rewrite.md](./docs/contract-rewrite.md).
+For example, `main.ml` can install a handler around a flat check:
 
 ```ocaml
-let is_pos x = x > 0
+let positive x = x > 0
 
-(* flat, function, dependent, tuple, box contracts *)
-let[@contract is_pos] x : int = 1
-let[@contract is_pos @-> is_pos] f x = x + 10
-let[@contract dep is_pos (fun x -> fun r -> r > x)] g x = x + 1
+let main () =
+  let[@contract positive] value = 5 in
+  Printf.printf "%d\n" value
 
-(* the formal (mon k l j κ e) *)
-let h = [%mon (is_pos @-> is_pos) ~pos:"server" ~neg:"client" ~loc:"h"] (fun x -> x)
-
-(* run under the global handler; violations raise Conteff_lib.Contract.Blame *)
-let () = Conteff_lib.Contract.run (fun () -> print_int (f 1))
-
-(* hijack the checks in the dynamic extent of an expression *)
-let y = [%hijack] (f (-1))                         (* checks skipped *)
-let z = [%hijack Conteff_lib.Contract.warn report] (f (-1))
+let%contract_main () = main ()
 ```
+
+Run `dune exec ./main.exe`. It prints `5`; replacing `5` with `-1` raises a
+`Conteff_lib.Contract.Blame` exception. For contract syntax and handler
+configuration, see [docs/contract-rewrite.md](docs/contract-rewrite.md).
+If the application publishes an opam package, declare `conteff` among its
+package dependencies.
 
 ## Build and test
 
