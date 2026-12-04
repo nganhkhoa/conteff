@@ -1,5 +1,4 @@
 (executable
- (public_name cesk)
  (name main)
  (libraries sexplib)
  (preprocess (pps ppx_deriving.show conteff))

@@ -9,7 +9,6 @@
 (executable
  (name main)
  (modules main)
- (public_name cesk-proxy)
  (libraries cesk_proxy_machine sexplib)
  (preprocess (pps conteff)))
 
